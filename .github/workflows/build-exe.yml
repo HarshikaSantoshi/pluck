@@ -23,7 +23,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pyinstaller
       - run: python make_icon.py
-      - run: python -m PyInstaller --noconfirm --onefile --noconsole --name Pluck --icon pluck.ico --add-data "targets.json;." --add-data "..\public\index.html;public" pluck.py
+      - run: python -m PyInstaller --noconfirm --onefile --noconsole --name Pluck --icon pluck.ico --add-data "targets.json;." --add-data "..\public\bank.html;public" pluck.py
       - uses: actions/upload-artifact@v4
         with:
           name: Pluck

@@ -24,6 +24,8 @@ Nothing is stored unless you press Save. Your saves are plain files in a folder 
 
 ## Get it
 
+**Website:** [pluck-desktop.vercel.app](https://pluck-desktop.vercel.app)
+
 ### Windows
 
 1. Download **Pluck.exe** from [Releases](../../releases).
@@ -61,7 +63,7 @@ Follow [docs/iphone.md](docs/iphone.md): add the shortcut, then turn on Back Tap
 
 ## Optional: a web bank you can search from any device
 
-`api/` and `public/` are a small Vercel app: the same search page, plus private storage in **Vercel Blob**, locked with a key only you know.
+`api/` and `public/` are a small Vercel app: the download page at `/`, and your search page at `/bank`, plus private storage in **Vercel Blob**, locked with a key only you know.
 
 1. Fork this repo and import it into Vercel.
 2. Add these environment variables:

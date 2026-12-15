@@ -14,7 +14,7 @@ PORT = 47321
 
 def page_path():
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
-    return base / "public" / "index.html"
+    return base / "public" / "bank.html"
 
 
 def make_handler(bank, save_fn):

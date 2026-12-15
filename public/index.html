@@ -3,272 +3,203 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pluck · your bank</title>
-<meta name="description" content="Grab anything on your screen, ask about it, draft a reply, or save it to a searchable bank.">
+<title>Pluck: grab anything on your screen, find it again later</title>
+<meta name="description" content="One key to grab text or part of your screen, send it to Claude, ChatGPT or WhatsApp, and save it so the words inside your screenshots become searchable. Free for Windows, with an iPhone shortcut.">
+<meta property="og:title" content="Pluck">
+<meta property="og:description" content="Grab anything on your screen and find it again later.">
+<meta property="og:image" content="/popup.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='4' y='4' width='56' height='56' rx='14' fill='%233a5bd9'/><rect x='18' y='18' width='28' height='28' fill='none' stroke='white' stroke-width='5'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --ink: #1d1b26; --muted: #6b6878; --paper: #f3f4f8; --card: #fff; --line: #dcdde6;
-    --accent: #3a5bd9; --mark: #ffe066; --danger: #b3261e;
+    --ink: #1d1b26; --muted: #5f5c6d; --paper: #f3f4f8; --line: #d9dae4;
+    --accent: #3a5bd9; --accent-dark: #2a46b3; --mark: #ffe066;
     --display: "Bricolage Grotesque", system-ui, sans-serif;
     --body: "Atkinson Hyperlegible", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--body); }
-  button, input, textarea { font: inherit; color: inherit; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.55 var(--body); }
+  a { color: var(--accent); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 
-  header { padding: 28px 0 8px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
-  h1 { font: 800 clamp(40px, 7vw, 64px)/0.95 var(--display); letter-spacing: -0.03em; margin: 0; }
-  h1 .box { display: inline-block; border: 0.09em solid var(--accent); padding: 0 0.12em; margin-left: -0.05em; }
-  header p { margin: 0; color: var(--muted); max-width: 46ch; }
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .logo { font: 800 28px/1 var(--display); letter-spacing: -0.03em; color: var(--ink); text-decoration: none; }
+  .logo .box { display: inline-block; border: 0.09em solid var(--accent); padding: 0 0.1em; margin-left: -0.04em; }
+  nav a.gh { color: var(--ink); text-decoration: none; font-size: 16px; border-bottom: 1.5px solid var(--line); }
+  nav a.gh:hover { border-color: var(--ink); }
 
-  /* gate */
-  .gate { margin: 48px 0; max-width: 560px; }
-  .gate h2 { font: 500 26px/1.2 var(--display); margin: 0 0 10px; }
-  .gate p { color: var(--muted); margin: 0 0 18px; }
-  .gate form { display: flex; gap: 8px; }
-  .gate input { flex: 1; padding: 11px 14px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; }
-  .btn { border: 0; border-radius: 10px; padding: 10px 16px; background: var(--ink); color: #fff; cursor: pointer; }
-  .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
-  .btn.small { padding: 5px 10px; font-size: 14px; border-radius: 8px; }
-  .err { color: var(--danger); margin-top: 10px; min-height: 1.5em; }
+  .hero { display: grid; grid-template-columns: 1fr; gap: 48px; padding: 28px 0 72px; }
+  h1 { font: 800 clamp(42px, 5.4vw, 70px)/0.98 var(--display); letter-spacing: -0.035em; margin: 0; max-width: 14ch; }
+  .lede { font-size: 20px; color: var(--muted); max-width: 40ch; margin: 22px 0 0; }
 
-  /* toolbar */
-  .bar { position: sticky; top: 0; z-index: 5; background: var(--paper); padding: 14px 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .search { flex: 1 1 280px; position: relative; }
-  .search input { width: 100%; padding: 13px 16px; font-size: 18px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
-  .seg { display: flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
-  .seg button { border: 0; background: none; padding: 9px 14px; cursor: pointer; }
-  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-  .count { color: var(--muted); font-size: 14px; }
+  /* the keys: the one loud thing on the page */
+  .keys { display: flex; align-items: center; gap: 12px; margin: 28px 0 0; flex-wrap: wrap; }
+  .plus { font: 500 26px var(--display); color: var(--muted); }
+  kbd {
+    font: 500 20px/1 var(--display); color: var(--ink); background: #fff;
+    border: 2px solid var(--ink); border-radius: 12px; padding: 14px 18px 16px;
+    box-shadow: 0 6px 0 var(--ink); transition: transform .08s, box-shadow .08s; display: inline-block;
+  }
+  kbd.space { min-width: 160px; text-align: left; }
+  kbd.down { transform: translateY(5px); box-shadow: 0 1px 0 var(--ink); background: var(--mark); }
+  .keys-note { font-size: 15px; color: var(--muted); margin: 14px 0 0; }
 
-  /* add */
-  .drop[hidden] { display: none; }
-  .addlink { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
-  .drop { border: 1.5px dashed #b9bbcb; border-radius: 12px; padding: 12px 14px; color: var(--muted); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; background: #fff8; }
-  .drop.over { border-color: var(--accent); background: #eef1ff; }
-  .drop textarea { flex: 1 1 260px; min-height: 42px; border: 0; background: transparent; resize: vertical; outline: none; }
+  .cta { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 30px 0 0; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; border-radius: 12px; padding: 15px 24px; font-weight: 700; font-size: 18px; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-dark); }
+  .btn.ghost { color: var(--ink); border: 2px solid var(--ink); }
+  .btn.ghost:hover { background: #fff; }
+  .small { font-size: 15px; color: var(--muted); margin: 12px 0 0; }
 
-  /* grid */
-  .grid { columns: 3 300px; column-gap: 16px; padding: 10px 0 60px; }
-  .item { break-inside: avoid; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; margin: 0 0 16px; overflow: hidden; }
-  .item img { display: block; width: 100%; background: #eceef4; min-height: 80px; cursor: zoom-in; }
-  .item .body { padding: 12px 14px 12px; }
-  .item h3 { font: 500 18px/1.25 var(--display); margin: 0 0 4px; }
-  .meta { font-size: 13px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
-  .tag { background: #eceef4; border-radius: 6px; padding: 0 6px; }
-  .text { white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; max-height: 9.5em; overflow: hidden; position: relative; font-size: 15px; }
-  .text.open { max-height: none; }
-  .note { margin: 8px 0 0; padding-left: 10px; border-left: 3px solid var(--accent); font-style: italic; }
-  .links { margin: 8px 0 0; font-size: 14px; display: grid; gap: 2px; }
-  .links a { color: var(--accent); word-break: break-all; }
-  .actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-  mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
-  .empty { column-span: all; padding: 40px 0; color: var(--muted); max-width: 52ch; }
-  .empty strong { color: var(--ink); }
+  .shot { margin: 0; }
+  .frame { position: relative; }
+  .frame img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1.5px solid var(--ink); }
+  .frame::after { /* the grab box, echoing the logo */
+    content: ""; position: absolute; inset: -12px; border: 3px solid var(--accent); border-radius: 4px; pointer-events: none;
+  }
+  .shot figcaption { font-size: 15px; color: var(--muted); margin-top: 22px; }
 
-  dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
-  dialog::backdrop { background: rgba(20, 18, 30, 0.8); }
-  dialog img { max-width: 96vw; max-height: 92vh; display: block; border-radius: 8px; }
-  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
-  .toast.show { opacity: 1; }
-  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+  section { padding: 72px 0; border-top: 1.5px solid var(--line); }
+  h2 { font: 800 clamp(32px, 4.4vw, 52px)/1.02 var(--display); letter-spacing: -0.025em; margin: 0 0 28px; max-width: 18ch; }
+  .uses { display: grid; gap: 34px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 0; padding: 0; list-style: none; }
+  .uses h3 { font: 500 24px/1.2 var(--display); margin: 0 0 8px; }
+  .uses p { margin: 0; color: var(--muted); }
+  mark { background: var(--mark); color: inherit; padding: 0 2px; border-radius: 2px; }
+
+  .split { display: grid; gap: 48px; grid-template-columns: 1fr; align-items: start; }
+  .phone-steps { margin: 0; padding-left: 22px; }
+  .phone-steps li { margin-bottom: 10px; }
+  .phone-steps li::marker { font-family: var(--display); font-weight: 800; color: var(--accent); }
+
+  .install { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .install li { counter-increment: s; padding-top: 14px; border-top: 3px solid var(--ink); }
+  .install li::before { content: counter(s); display: block; font: 800 40px/1 var(--display); color: var(--accent); margin-bottom: 10px; }
+  .install strong { display: block; font-size: 19px; margin-bottom: 4px; }
+  .install span { color: var(--muted); font-size: 16px; }
+
+  .facts { display: grid; gap: 18px 40px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .facts p { margin: 0; color: var(--muted); }
+  .facts strong { color: var(--ink); display: block; }
+
+  footer { padding: 40px 0 56px; border-top: 1.5px solid var(--line); color: var(--muted); font-size: 15px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer a { color: var(--ink); }
+
+  @media (min-width: 900px) {
+    .hero { grid-template-columns: 0.95fr 1.05fr; align-items: center; padding-top: 32px; }
+    .split { grid-template-columns: 1.2fr 1fr; }
+  }
+  @media (max-width: 520px) {
+    .keys { gap: 8px; }
+    kbd { font-size: 16px; padding: 11px 12px 13px; }
+    kbd.space { min-width: 96px; }
+  }
+  @media (prefers-reduced-motion: reduce) { kbd { transition: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>Pl<span class="box">uck</span></h1>
-    <p id="lede">Everything you grabbed from your screen and saved. Search the words in it, even the words inside screenshots.</p>
-  </header>
+  <nav>
+    <a class="logo" href="/" aria-label="Pluck home">Pl<span class="box">uck</span></a>
+    <a class="gh" href="https://github.com/HarshikaSantoshi/pluck">Code on GitHub</a>
+  </nav>
 
-  <section class="gate" id="gate" hidden>
-    <h2>This bank is private.</h2>
-    <p>Enter your Pluck key to open it. It stays in this browser only.</p>
-    <form id="gateForm">
-      <label for="key" class="sr" hidden>Pluck key</label>
-      <input id="key" type="password" autocomplete="current-password" placeholder="Pluck key" required>
-      <button class="btn" type="submit">Open bank</button>
-    </form>
-    <div class="err" id="gateErr" role="alert"></div>
-  </section>
-
-  <main id="bank" hidden>
-    <div class="bar">
-      <div class="search"><input id="q" type="search" placeholder="Search your bank" aria-label="Search your bank" autocomplete="off"></div>
-      <div class="seg" role="group" aria-label="Show">
-        <button data-k="all" aria-pressed="true">All</button>
-        <button data-k="text" aria-pressed="false">Text</button>
-        <button data-k="image" aria-pressed="false">Pictures</button>
+  <header class="hero">
+    <div>
+      <h1>Grab anything on your screen. Find it again later.</h1>
+      <p class="lede">Highlighted text or any part of your screen, copied the moment you press the keys. Send it to Claude or WhatsApp, or save it and search the words inside your screenshots.</p>
+      <div class="keys" aria-label="The shortcut is Control plus Shift plus Space">
+        <kbd data-k="Control">Ctrl</kbd><span class="plus" aria-hidden="true">+</span>
+        <kbd data-k="Shift">Shift</kbd><span class="plus" aria-hidden="true">+</span>
+        <kbd data-k=" " class="space">Space</kbd>
       </div>
-      <span class="count" id="count"></span>
+      <p class="keys-note">On iPhone, triple-tap the back of your phone.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/HarshikaSantoshi/pluck/releases/latest/download/Pluck.exe">Download for Windows</a>
+        <a class="btn ghost" href="#iphone">Set up on iPhone</a>
+      </div>
+      <p class="small">Free and open source. Windows 10 and 11.</p>
     </div>
-    <button class="addlink" id="showAdd" type="button">Add something by pasting</button>
-    <div class="drop" id="drop" hidden>
-      <textarea id="addText" placeholder="Paste text or a screenshot here, or drop an image, to save it" aria-label="Add to bank"></textarea>
-      <input type="file" id="file" accept="image/*" hidden>
-      <button class="btn ghost small" id="pickFile" type="button">Choose image</button>
-      <button class="btn small" id="addBtn" type="button">Save</button>
-    </div>
-    <div class="grid" id="grid"></div>
-  </main>
+    <figure class="shot">
+      <div class="frame"><img src="/popup.png" width="1292" height="509" alt="Pluck's popup next to a tweet it just grabbed, with buttons for Ask, Save, Send to, Copy, Notepad and Word."></div>
+      <figcaption>Press the keys, drag a box around the tweet, and it's already copied.</figcaption>
+    </figure>
+  </header>
 </div>
-<dialog id="zoom"><img alt=""></dialog>
-<div class="toast" id="toast" role="status"></div>
+
+<section>
+  <div class="wrap">
+    <h2>One grab, then whatever you need.</h2>
+    <ul class="uses">
+      <li><h3>Paste it anywhere</h3><p>Every grab is on your clipboard instantly. No Snipping Tool, no file in Downloads, nothing to clean up.</p></li>
+      <li><h3>Send it to your apps</h3><p>Claude, ChatGPT, Gemini, Grok, Perplexity, Cursor or WhatsApp. Text arrives filled in, pictures are a Ctrl+V away.</p></li>
+      <li><h3>Save it and search it</h3><p>Pluck reads the words in your screenshots, so <mark>that tweet about SF friends</mark> is one search away.</p></li>
+      <li><h3>Ask about it</h3><p>Explain this error, summarize this thread, translate this. The answer shows up right in the popup.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="wrap split">
+    <figure class="shot">
+      <div class="frame"><img src="/bank-shot.png" width="1569" height="854" loading="lazy" alt="The Pluck bank: a search box above saved grabs, including a tweet screenshot whose text has been read out and tagged."></div>
+      <figcaption>Your saves, searchable, including the text inside pictures.</figcaption>
+    </figure>
+    <div>
+      <h2>Your saves are just files.</h2>
+      <div class="facts">
+        <p><strong>No account, no server.</strong>Each save is a small text file plus the picture, in a folder you choose.</p>
+        <p><strong>Phone and laptop, one folder.</strong>Put the folder in OneDrive or Google Drive and saves from your iPhone show up on your laptop.</p>
+        <p><strong>Your own free key.</strong>Reading screenshots and Ask use Gemini with your own free key. Copy and Send work without one.</p>
+        <p><strong>Nothing kept by default.</strong>A grab is only stored when you press Save.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Set up on Windows</h2>
+    <ol class="install">
+      <li><strong>Download Pluck.exe</strong><span>Double-click it. If Windows says it protected your PC, choose More info, then Run anyway. The app isn't code-signed yet; the code is on GitHub.</span></li>
+      <li><strong>Add a free Gemini key</strong><span>Optional. Get one at <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a> to read screenshots and use Ask.</span></li>
+      <li><strong>Press Ctrl+Shift+Space</strong><span>Pluck lives in your tray. To open it with Windows, put a shortcut to it in your Startup folder (Win+R, then shell:startup).</span></li>
+    </ol>
+  </div>
+</section>
+
+<section id="iphone">
+  <div class="wrap split">
+    <div>
+      <h2>Triple-tap the back of your iPhone.</h2>
+      <p class="lede" style="margin:0 0 24px">A screenshot that skips your camera roll, then a menu: Save, Ask or Send to any app.</p>
+      <a class="btn ghost" href="https://github.com/HarshikaSantoshi/pluck/blob/main/docs/iphone.md">Shortcut setup guide</a>
+    </div>
+    <ol class="phone-steps">
+      <li>Build the Pluck shortcut in the Shortcuts app from the guide. It takes about 10 minutes.</li>
+      <li>Open Settings, then Accessibility, Touch, Back Tap, Triple Tap, and pick Pluck.</li>
+      <li>Triple-tap on anything. Send it on, or save it into your Pluck folder.</li>
+    </ol>
+  </div>
+</section>
+
+<div class="wrap">
+  <footer>
+    <span>Built by <a href="https://x.com/HarshikaPS">Harshika Santoshi</a>, Day 14 of 31 days of building.</span>
+    <a href="https://github.com/HarshikaSantoshi/pluck">github.com/HarshikaSantoshi/pluck</a>
+  </footer>
+</div>
 
 <script>
-const $ = s => document.querySelector(s);
-let KEY = '';
-try { KEY = localStorage.getItem('pluck-key') || ''; } catch {}
-let items = [], kind = 'all';
-const imgCache = new Map();
-
-const api = (path, opts = {}) => fetch(path, { ...opts, headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
-
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1800); }
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function hi(s, terms) {
-  let out = esc(s);
-  for (const t of terms) out = out.replace(new RegExp('(' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![^<]*>)', 'gi'), '<mark>$1</mark>');
-  return out;
-}
-function when(iso) {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
-
-async function load() {
-  const r = await api('/api/items');
-  if (r.status === 401) { showGate(KEY ? 'That key didn’t work.' : ''); return; }
-  const data = await r.json();
-  items = data.items || [];
-  if (data.folder) $('#lede').textContent = 'Everything you grabbed and saved, from ' + data.folder + '. Search the words in it, even the words inside screenshots.';
-  $('#gate').hidden = true; $('#bank').hidden = false;
-  render();
-}
-function showGate(err = '') { $('#bank').hidden = true; $('#gate').hidden = false; $('#gateErr').textContent = err; $('#key').focus(); }
-
-function render() {
-  const terms = $('#q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = items.filter(it => {
-    if (kind !== 'all' && it.kind !== kind) return false;
-    const hay = [it.title, it.text, it.note, (it.links || []).join(' '), (it.tags || []).join(' ')].join(' ').toLowerCase();
-    return terms.every(t => hay.includes(t));
-  });
-  $('#count').textContent = shown.length + (shown.length === 1 ? ' grab' : ' grabs');
-  const grid = $('#grid');
-  if (!items.length) {
-    grid.innerHTML = `<div class="empty"><strong>Nothing saved yet.</strong> Press Ctrl+Shift+Space on your laptop, or triple-tap the back of your iPhone, and choose Save. Or use “Add something by pasting” above.</div>`;
-    return;
-  }
-  if (!shown.length) { grid.innerHTML = `<div class="empty">No grabs match “${esc($('#q').value)}”.</div>`; return; }
-  grid.innerHTML = shown.map(it => `
-    <article class="item" data-id="${it.id}">
-      ${it.image ? `<img data-img="${it.id}" alt="${esc(it.title || 'Screenshot')}">` : ''}
-      <div class="body">
-        <h3>${hi(it.title || (it.kind === 'image' ? 'Screenshot' : 'Text'), terms)}</h3>
-        <div class="meta"><span>${when(it.created)}</span><span>${it.source === 'iphone' ? 'iPhone' : it.source === 'windows' ? 'Laptop' : it.source === 'web' ? 'Web' : it.source === 'phone' ? 'Phone' : ''}</span>${(it.tags || []).map(t => `<span class="tag">${hi(t, terms)}</span>`).join('')}</div>
-        ${it.note ? `<p class="note">${hi(it.note, terms)}</p>` : ''}
-        ${it.pending ? `<p class="note">Text not read yet. Pluck reads it when it has a Gemini key.</p>` : ''}
-        ${it.text ? `<p class="text">${hi(it.text, terms)}</p>` : ''}
-        ${(it.links || []).length ? `<div class="links">${it.links.slice(0, 6).map(l => /^https?:/.test(l) ? `<a href="${esc(l)}" target="_blank" rel="noopener">${hi(l, terms)}</a>` : `<span>${hi(l, terms)}</span>`).join('')}</div>` : ''}
-        <div class="actions">
-          ${it.text && it.text.length > 300 ? `<button class="btn ghost small" data-act="more">Show all</button>` : ''}
-          ${it.text ? `<button class="btn ghost small" data-act="copy">Copy text</button>` : ''}
-          ${it.image ? `<button class="btn ghost small" data-act="copyimg">Copy picture</button>` : ''}
-          <button class="btn ghost small" data-act="del">Delete</button>
-        </div>
-      </div>
-    </article>`).join('');
-  grid.querySelectorAll('img[data-img]').forEach(observer.observe.bind(observer));
-}
-
-async function imageUrl(id) {
-  if (!imgCache.has(id)) imgCache.set(id, api('/api/image?id=' + encodeURIComponent(id)).then(r => r.ok ? r.blob() : null).then(b => b && URL.createObjectURL(b)));
-  return imgCache.get(id);
-}
-const observer = new IntersectionObserver(entries => entries.forEach(async e => {
-  if (!e.isIntersecting) return;
-  observer.unobserve(e.target);
-  const u = await imageUrl(e.target.dataset.img);
-  if (u) e.target.src = u;
-}), { rootMargin: '400px' });
-
-$('#grid').addEventListener('click', async e => {
-  const card = e.target.closest('.item'); if (!card) return;
-  const it = items.find(i => i.id === card.dataset.id);
-  if (e.target.matches('img')) { $('#zoom img').src = e.target.src; $('#zoom img').alt = e.target.alt; $('#zoom').showModal(); return; }
-  const act = e.target.dataset.act; if (!act) return;
-  if (act === 'more') { card.querySelector('.text').classList.toggle('open'); e.target.textContent = e.target.textContent === 'Show all' ? 'Show less' : 'Show all'; }
-  if (act === 'copy') { await navigator.clipboard.writeText(it.text); toast('Text copied'); }
-  if (act === 'copyimg') {
-    try {
-      const blob = await (await fetch(await imageUrl(it.id))).blob();
-      const png = blob.type === 'image/png' ? blob : await toPng(blob);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      toast('Picture copied');
-    } catch { toast('This browser can’t copy pictures. Open it and save it instead.'); }
-  }
-  if (act === 'del') {
-    if (!confirm('Delete this grab from your bank?')) return;
-    const r = await api('/api/items?id=' + encodeURIComponent(it.id), { method: 'DELETE' });
-    if (r.ok) { items = items.filter(i => i.id !== it.id); render(); toast('Deleted'); } else toast('Couldn’t delete it');
-  }
-});
-$('#zoom').addEventListener('click', () => $('#zoom').close());
-
-async function toPng(blob) {
-  const bmp = await createImageBitmap(blob);
-  const c = Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
-  c.getContext('2d').drawImage(bmp, 0, 0);
-  return new Promise(r => c.toBlob(r, 'image/png'));
-}
-
-// adding from the web page
-let pending = null;
-function fileToDataUrl(f) { return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }); }
-async function shrink(dataUrl) {
-  const img = new Image(); img.src = dataUrl; await img.decode();
-  const s = Math.min(1, 2000 / Math.max(img.width, img.height));
-  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * s), height: Math.round(img.height * s) });
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.85);
-}
-async function takeImage(f) { pending = await shrink(await fileToDataUrl(f)); $('#addText').placeholder = 'Picture ready. Add a note (optional), then Save.'; $('#drop').classList.add('over'); }
-$('#addText').addEventListener('paste', e => { const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); takeImage(f); } });
-$('#showAdd').onclick = () => { $('#drop').hidden = !$('#drop').hidden; $('#showAdd').textContent = $('#drop').hidden ? 'Add something by pasting' : 'Hide'; if (!$('#drop').hidden) $('#addText').focus(); };
-$('#pickFile').onclick = () => $('#file').click();
-$('#file').onchange = e => e.target.files[0] && takeImage(e.target.files[0]);
-['dragover', 'dragenter'].forEach(ev => $('#drop').addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
-$('#drop').addEventListener('dragleave', () => !pending && $('#drop').classList.remove('over'));
-$('#drop').addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) takeImage(f); });
-$('#addBtn').onclick = async () => {
-  const text = $('#addText').value.trim();
-  if (!pending && !text) { toast('Paste text or a picture first'); return; }
-  $('#addBtn').disabled = true; $('#addBtn').textContent = 'Saving…';
-  const body = pending ? { image: pending, note: text, source: 'web' } : { text, source: 'web' };
-  const r = await api('/api/save', { method: 'POST', body: JSON.stringify(body) });
-  $('#addBtn').disabled = false; $('#addBtn').textContent = 'Save';
-  if (!r.ok) { toast((await r.json().catch(() => ({}))).error || 'Couldn’t save'); return; }
-  items.unshift((await r.json()).item); pending = null; $('#addText').value = '';
-  $('#addText').placeholder = 'Paste text or a screenshot here, or drop an image, to save it'; $('#drop').classList.remove('over');
-  render(); toast('Saved');
-};
-
-$('#q').addEventListener('input', render);
-document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
-  kind = b.dataset.k; document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); render();
-});
-document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !$('#bank').hidden) { e.preventDefault(); $('#q').focus(); } });
-$('#gateForm').onsubmit = e => { e.preventDefault(); KEY = $('#key').value.trim(); try { localStorage.setItem('pluck-key', KEY); } catch {} load(); };
-
-load();
+  // Press Ctrl+Shift+Space on this page and the keys press down with you.
+  const keys = [...document.querySelectorAll('kbd')];
+  const set = (k, on) => keys.filter(el => el.dataset.k === k).forEach(el => el.classList.toggle('down', on));
+  addEventListener('keydown', e => { set(e.key, true); if (e.key === ' ' && e.ctrlKey && e.shiftKey) e.preventDefault(); });
+  addEventListener('keyup', e => set(e.key, false));
+  addEventListener('blur', () => keys.forEach(el => el.classList.remove('down')));
 </script>
 </body>
 </html>

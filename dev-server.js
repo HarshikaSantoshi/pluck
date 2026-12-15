@@ -34,7 +34,9 @@ http.createServer(async (req, res) => {
     console.log(req.method, url.pathname, res.statusCode);
     return;
   }
-  const file = path.join('public', url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
+  let p = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (!path.extname(p)) p += '.html';
+  const file = path.join('public', path.normalize(p));
   if (!file.startsWith('public') || !fs.existsSync(file)) { res.statusCode = 404; return res.end('Not found'); }
   res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
   fs.createReadStream(file).pipe(res);
