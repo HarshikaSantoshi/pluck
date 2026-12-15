@@ -1,0 +1,12 @@
+{
+  "_help": "Apps in the 'Send to' menu. web: opens url (use {q} for the text). app: copies, then brings that window forward (title) or runs start. Remove or reorder freely.",
+  "targets": [
+    { "name": "Claude",     "type": "web", "url": "https://claude.ai/new?q={q}", "image_url": "https://claude.ai/new" },
+    { "name": "ChatGPT",    "type": "web", "url": "https://chatgpt.com/?q={q}", "image_url": "https://chatgpt.com/" },
+    { "name": "Gemini",     "type": "web", "url": "https://gemini.google.com/app", "image_url": "https://gemini.google.com/app" },
+    { "name": "Grok",       "type": "web", "url": "https://grok.com/?q={q}", "image_url": "https://grok.com/" },
+    { "name": "Perplexity", "type": "web", "url": "https://www.perplexity.ai/search?q={q}", "image_url": "https://www.perplexity.ai/" },
+    { "name": "Cursor",     "type": "app", "title": "Cursor", "start": "cursor" },
+    { "name": "WhatsApp",   "type": "web", "url": "whatsapp://send?text={q}", "image_url": "whatsapp://" }
+  ]
+}

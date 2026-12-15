@@ -1,0 +1,7 @@
+keyboard>=0.13.5
+pillow>=10.0
+pystray>=0.19
+pywin32>=306
+requests>=2.31
+python-dotenv>=1.0
+python-docx>=1.1
