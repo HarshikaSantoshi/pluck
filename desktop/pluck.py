@@ -74,14 +74,31 @@ def clip_read():
     return text, dib
 
 
-def clip_write(text=None, dib=None):
-    win32clipboard.OpenClipboard()
+_HISTORY_OK = None
+_PNG = None
+
+
+def clip_write(text=None, dib=None, png=None):
+    """Put text and/or a picture on the clipboard, and tell Windows it may go in Win+V history."""
+    global _HISTORY_OK, _PNG
+    if _HISTORY_OK is None:
+        _HISTORY_OK = win32clipboard.RegisterClipboardFormat("CanIncludeInClipboardHistory")
+        _PNG = win32clipboard.RegisterClipboardFormat("PNG")
+    for _ in range(10):
+        try:
+            win32clipboard.OpenClipboard()
+            break
+        except Exception:
+            time.sleep(0.05)
     try:
         win32clipboard.EmptyClipboard()
         if text is not None:
             win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, text)
         if dib is not None:
             win32clipboard.SetClipboardData(win32con.CF_DIB, dib)
+        if png is not None:
+            win32clipboard.SetClipboardData(_PNG, png)
+        win32clipboard.SetClipboardData(_HISTORY_OK, (1).to_bytes(4, "little"))
     finally:
         win32clipboard.CloseClipboard()
 
@@ -93,7 +110,9 @@ def image_to_dib(img):
 
 
 def copy_image(img):
-    clip_write(dib=image_to_dib(img))
+    png = io.BytesIO()
+    img.save(png, "PNG")
+    clip_write(dib=image_to_dib(img), png=png.getvalue())
 
 
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_SPACE, VK_C = 0x10, 0x11, 0x12, 0x5B, 0x20, 0x43
