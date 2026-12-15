@@ -1,86 +1,91 @@
 # Pluck
 
-**Grab anything on your screen and do something with it in two clicks.**
+**Grab anything on your screen and find it again later.**
 
-My old routine was: open the Snipping Tool, snip, copy, switch to Claude, paste. On my phone it was a screenshot that then sat in my camera roll forever. Pluck turns that into one shortcut.
+I take screenshots all day: tweets, code, error messages, things to read later. They pile up in my camera roll and I never find them again. And every time I want to show something to Claude, it's snip → save → open → paste.
 
-Press **Ctrl+Shift+Space** on Windows, or **triple-tap the back of your iPhone**.
+Pluck makes that one key.
 
-- **If text is highlighted**, Pluck takes the text and its links. No picture.
-- **Otherwise**, you drag a box around part of the screen.
+- **Windows:** press **Ctrl+Shift+Space**. If text is highlighted, Pluck grabs the text. Otherwise you drag a box around part of the screen.
+- **iPhone:** triple-tap the back of your phone.
 
-Then pick what to do with it:
+The grab is **copied instantly**, so you can paste it anywhere. Or pick an action:
 
-| Action | What it does |
+| | |
 |---|---|
-| **Ask** | Ask a question about it. The answer shows up right in the popup. |
-| **Draft reply** | Writes a reply or comment for the post you grabbed, ready to copy. |
-| **Save** | Puts it in your bank: a private, searchable page. Picture grabs get their text read out, so you can search words that were inside the screenshot. |
-| **Send to ▾** | Claude, ChatGPT, Gemini, Grok, Perplexity, Cursor or WhatsApp. Text is filled in for you. Pictures are copied, so you just press Ctrl+V. |
-| **Save + send** | Both. |
-| **Notepad / Word** | Opens the grab as a text file or a Word doc. For pictures, the text is read out first. |
+| **Save** | Keeps it in your bank. Pictures get their words read out, so you can search the text *inside* your screenshots: "that tweet about SF friends" is one search away. |
+| **Send to** | Claude, ChatGPT, Gemini, Grok, Perplexity, Cursor or WhatsApp. Text is filled in for you; pictures are copied, so you just press Ctrl+V. |
+| **Ask** | Explain this error, summarize this thread, translate this. The answer shows right in the popup. |
+| **Notepad / Word** | Opens the grab as a text file or a Word doc. |
 
-Nothing is stored unless you press Save.
+Nothing is stored unless you press Save. Your saves are plain files in a folder you choose.
 
-## How it's built
+<!-- screenshot: docs/hero.png -->
 
-```
-Windows tray app (Python)            iPhone Shortcut (Back Tap)
-   hotkey, region picker, popup          screenshot, menu, share sheet
-            \                              /
-             \--------- Pluck API --------/      Vercel functions, locked with your key
-                  /api/ask    Gemini answers and drafts (nothing stored)
-                  /api/save   Gemini reads the picture, then saved to private Vercel Blob
-                  /api/items  the bank: search, delete
-                  /api/image  private pictures, only with your key
-```
+## Get it
 
-- **AI**: Gemini 3.5 Flash-Lite on the free tier. Reading the text in a screenshot and answering about it use the same call.
-- **Storage**: Vercel Blob in **private** mode. Pictures can't be opened by URL; every read goes through the API with your key. A single index file keeps the bank fast and well inside the free tier.
-- **Local copies**: every save on your laptop is also added to `Documents\Pluck\Pluck notes.md`, and the picture goes in `Documents\Pluck\images`.
+### Windows
 
-## Set it up
+1. Download **Pluck.exe** from [Releases](../../releases).
+2. Double-click it. Windows may show "Windows protected your PC". Click **More info → Run anyway**. (The app isn't code-signed. That costs money; the code is all here to read.)
+3. A small settings window opens. Everything in it is optional:
+   - **Gemini key (free)**: for Ask, and for making saved screenshots searchable. Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+   - **Save folder**: put it in **OneDrive** or **iCloud Drive**, and your phone's saves show up on your laptop too.
 
-### Try it on your laptop first (no Vercel needed)
+Pluck lives in the tray as a small blue square. Click it to **Open bank**, which is a search page for everything you saved. It runs only on your computer.
 
-Needs [Node.js](https://nodejs.org) 20 or newer.
+**Start with Windows:** press Win+R, type `shell:startup`, and put a shortcut to Pluck.exe in that folder.
+
+### iPhone
+
+Follow [docs/iphone.md](docs/iphone.md): add the shortcut, then turn on Back Tap.
+
+## How it works
 
 ```
-npm install
-copy .env.example .env
-npm run dev
+ Windows (Pluck.exe)                      iPhone (Shortcuts + Back Tap)
+   hotkey, box picker, popup                screenshot, menu, share sheet
+          \                                      /
+           \---- your Pluck folder (OneDrive / iCloud Drive) ----/
+                  2026-12-14 203512.md    text + title, tags, links
+                  2026-12-14 203512.jpg   the picture
+                          |
+                 Gemini 3.5 Flash-Lite (your own free key)
+                 reads the text in pictures, answers Ask
 ```
 
-Fill in `PLUCK_KEY` and `GEMINI_API_KEY` in `.env`, then open http://localhost:3000. In `desktop\.env`, set `PLUCK_URL=http://localhost:3000`. Saves go to the `.data` folder instead of Vercel.
+- **No server and no account.** Each grab is a Markdown file, plus the picture. They open in Notepad, and they sync with whatever already syncs your folder.
+- **Pictures saved from your phone** land in the folder without text. Your laptop's Pluck notices them and reads them, so they become searchable too.
+- **Your own key, your own quota.** The free tier gives 500 requests a day, which is plenty for one person.
+- **Send to** opens each app with your text filled in where the app allows it, or copies the picture for a Ctrl+V.
 
-### 1. Deploy the bank (Vercel)
+## Optional: a web bank you can search from any device
 
-1. Fork this repo and import it into Vercel. No build settings are needed.
-2. Go to **Storage → Create → Blob**, choose **Private**, and connect the store to the project. This adds `BLOB_READ_WRITE_TOKEN` for you.
-3. In **Settings → Environment Variables**, add:
-   - `PLUCK_KEY`: a long random key. You can make one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`
-   - `GEMINI_API_KEY`: get a free key from [Google AI Studio](https://aistudio.google.com/apikey)
-4. Redeploy. Open the site and enter your key. That's your bank.
+`api/` and `public/` are a small Vercel app: the same search page, plus private storage in **Vercel Blob**, locked with a key only you know.
 
-### 2. Windows app
+1. Fork this repo and import it into Vercel.
+2. Add these environment variables:
+   - `PLUCK_KEY`: a long random password you make up.
+   - `GEMINI_API_KEY`: your Gemini key.
+3. Go to **Storage → Blob → Private**, connect it to the project, and redeploy.
+4. In Pluck's settings, open **Web bank** and paste the link and the key.
+
+Your keys live only in Vercel's settings. Visitors to the link see a locked page.
+
+Try it locally first: `npm install`, `copy .env.example .env`, then `npm run dev`.
+
+## Run from source
 
 ```
 cd desktop
 pip install -r requirements.txt
-copy .env.example .env
+python pluck.py
 ```
 
-Put your Vercel URL and `PLUCK_KEY` in `desktop\.env`. Then double-click `start-pluck.bat`. The blue square in the tray means it's running.
-
-- **Start with Windows**: press Win+R, type `shell:startup`, and put a shortcut to `start-pluck.bat` in that folder.
-- **Change the apps** in the Send to menu by editing `desktop\targets.json`.
-
-### 3. iPhone
-
-See [docs/iphone.md](docs/iphone.md). It takes about five minutes in the Shortcuts app.
+`build.bat` makes `dist\Pluck.exe`. Publishing a GitHub release builds it automatically through `.github/workflows/build-exe.yml`.
 
 ## Notes
 
-- To find highlighted text, Pluck presses Ctrl+C for you and then puts your clipboard back. In a terminal, Ctrl+C stops the running command, so don't press the hotkey over a running terminal.
-- The free Gemini tier gives 500 requests a day for Flash-Lite. That's plenty for one person.
-- Everything goes through your own deploy. No one else can see your bank without your key.
+- To find highlighted text, Pluck presses Ctrl+C for you. Don't press the hotkey over a running terminal, because Ctrl+C stops what's running there.
+- Grabs go into Windows clipboard history (Win+V) when that's turned on.
+- Change the apps in the Send to menu by putting your own `targets.json` in `%APPDATA%\Pluck`.

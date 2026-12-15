@@ -7,3 +7,8 @@ __pycache__/
 *.zip
 *.log
 .data/
+desktop/dist/
+desktop/build/
+desktop/*.spec
+desktop/pluck.ico
+desktop/start-pluck.bat - Shortcut.lnk

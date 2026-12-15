@@ -2,16 +2,14 @@
 Pluck for Windows: press Ctrl+Shift+Space anywhere.
 - If text is highlighted, Pluck grabs the text (and its links).
 - Otherwise you drag a box around part of the screen.
-Then pick: Ask, Draft reply, Save, Send to (Claude, ChatGPT, Cursor, WhatsApp, ...),
-Notepad or Word. Nothing is stored unless you press Save.
+The grab is copied right away. Then pick: Ask, Save, Send to (Claude, ChatGPT, Cursor,
+WhatsApp, ...), Notepad or Word. Nothing is stored unless you press Save.
 """
-import base64
 import ctypes
 import io
 import json
 import os
 import queue
-import re
 import subprocess
 import sys
 import threading
@@ -23,30 +21,37 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+BUNDLE = Path(getattr(sys, "_MEIPASS", HERE))  # where bundled files live inside Pluck.exe
 
 try:  # sharp, correctly-placed capture on scaled displays
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except Exception:
     pass
 
-import requests
 import win32clipboard
 import win32con
 import win32gui
-from dotenv import load_dotenv
 from PIL import Image, ImageEnhance, ImageGrab, ImageTk
 import pystray
 
-load_dotenv(HERE / ".env")
-URL = os.getenv("PLUCK_URL", "").rstrip("/")
-KEY = os.getenv("PLUCK_KEY", "")
-HOTKEY = os.getenv("PLUCK_HOTKEY", "ctrl+shift+space")
-TARGETS = json.loads((HERE / "targets.json").read_text(encoding="utf-8"))["targets"]
+import brain
+import localserver
+from store import FolderBank
 
-LOCAL = Path.home() / "Documents" / "Pluck"
-NOTES = LOCAL / "Pluck notes.md"
-(LOCAL / "images").mkdir(parents=True, exist_ok=True)
-(LOCAL / "grabs").mkdir(parents=True, exist_ok=True)
+SETTINGS = brain.load_settings(env_dir=HERE)
+BRAIN = brain.Brain(SETTINGS)
+BANK = FolderBank(SETTINGS["folder"])
+TEMP = brain.APPDATA / "grabs"
+TEMP.mkdir(parents=True, exist_ok=True)
+
+
+def load_targets():
+    own = brain.APPDATA / "targets.json"  # your own list, if you made one
+    src = own if own.exists() else BUNDLE / "targets.json"
+    return json.loads(src.read_text(encoding="utf-8"))["targets"]
+
+
+TARGETS = load_targets()
 
 INK, PAPER, MUTED, ACCENT, LINE = "#1d1b26", "#fbfaf7", "#6b6878", "#3a5bd9", "#dcd9e3"
 FONT = ("Segoe UI", 10)
@@ -152,52 +157,49 @@ def grab_selected_text():
     text, _ = clip_read()
     return text if text and text.strip() else None
 
-# ---------------------------------------------------------------- server
-
-def img_b64(img, longest=2000):
-    img = img.convert("RGB")
-    if max(img.size) > longest:
-        img.thumbnail((longest, longest))
-    buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=85)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
-
-
-def call(path, payload):
-    if not URL or not KEY:
-        raise RuntimeError("Set PLUCK_URL and PLUCK_KEY in desktop\\.env first.")
-    r = requests.post(f"{URL}{path}", json=payload, timeout=90,
-                      headers={"Authorization": f"Bearer {KEY}"})
-    data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
-    if not r.ok:
-        raise RuntimeError(data.get("error") or f"Server said {r.status_code}")
-    return data
-
-# ---------------------------------------------------------------- local copies
+# ---------------------------------------------------------------- saving and opening
 
 def stamp():
     return datetime.now().strftime("%Y-%m-%d %H%M%S")
 
 
-def save_local(item, img):
-    """Append to 'Pluck notes.md' and keep the picture in Documents\\Pluck\\images."""
-    lines = [f"\n## {datetime.now():%b %d, %Y %I:%M %p} - {item.get('title') or 'Grab'}"]
-    if img is not None:
-        p = LOCAL / "images" / f"{stamp()}.png"
-        img.save(p)
-        lines.append(f"Picture: {p}")
-    if item.get("note"):
-        lines.append(f"Note: {item['note']}")
-    if item.get("text"):
-        lines.append("\n" + item["text"].strip())
-    if item.get("links"):
-        lines.append("\nLinks: " + "  ".join(item["links"]))
-    with NOTES.open("a", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+def save_grab(text="", img=None, image_bytes=None, note="", source="windows"):
+    """Save to the folder bank (and to your web bank too, if you set one up)."""
+    if img is not None and image_bytes is None:
+        image_bytes = brain.jpeg(img)
+    meta = None
+    if BRAIN.has_bank:
+        try:
+            import base64
+            payload = {"text": text, "note": note, "source": source}
+            if image_bytes:
+                payload["image"] = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode()
+            meta = BRAIN.bank("/api/save", payload)["item"]
+        except Exception as e:  # noqa: BLE001  the folder copy still gets saved
+            print("Web bank save failed:", e)
+    if meta is None:
+        meta = BRAIN.describe(text=text, image_bytes=image_bytes)
+    return BANK.save(text=meta.get("text") or text, image_bytes=image_bytes, title=meta.get("title", ""),
+                     tags=meta.get("tags", []), links=meta.get("links", []), note=note, source=source)
+
+
+def read_waiting_pictures():
+    """Pictures that arrived without text (e.g. from the iPhone via OneDrive): read them now."""
+    if not SETTINGS.get("gemini_key"):
+        return
+    for it in BANK.pending()[:10]:
+        p = BANK.folder / it["image"]
+        try:
+            data = p.read_bytes()
+            if p.suffix.lower() in (".png", ".webp", ".heic"):
+                data = brain.jpeg(Image.open(io.BytesIO(data)))
+            BANK.fill_in(it, BRAIN.describe(image_bytes=data))
+        except Exception as e:  # noqa: BLE001
+            print("Couldn't read", p.name, e)
 
 
 def open_notepad(text):
-    p = LOCAL / "grabs" / f"{stamp()}.txt"
+    p = TEMP / f"{stamp()}.txt"
     p.write_text(text, encoding="utf-8")
     subprocess.Popen(["notepad.exe", str(p)])
 
@@ -208,12 +210,12 @@ def open_word(text, img):
     doc = Document()
     doc.add_heading(f"Pluck - {datetime.now():%b %d, %Y %I:%M %p}", level=2)
     if img is not None:
-        pic = LOCAL / "images" / f"{stamp()}.png"
+        pic = TEMP / f"{stamp()}.png"
         img.save(pic)
         doc.add_picture(str(pic), width=Inches(6))
     for para in (text or "").split("\n"):
         doc.add_paragraph(para)
-    p = LOCAL / "grabs" / f"{stamp()}.docx"
+    p = TEMP / f"{stamp()}.docx"
     doc.save(p)
     os.startfile(p)
 
@@ -349,13 +351,15 @@ class Popup:
         self.q = tk.Entry(top, font=FONT, width=52, relief="solid", bd=1, fg=INK)
         self.q.pack(ipady=4)
         self.q.insert(0, "")
-        tk.Label(top, text="Question, direction for the reply, or a note to save with it (optional)",
+        tk.Label(top, text=("Question, direction for the reply, or a note to save with it (optional)"
+                            if SETTINGS.get("show_draft") else "Question, or a note to save with it (optional)"),
                  bg=PAPER, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(2, 8))
         self.q.bind("<Return>", lambda e: self.ask("ask"))
 
         row1 = tk.Frame(top, bg=PAPER); row1.pack(fill="x", pady=2)
         self.btn(row1, "Ask", lambda: self.ask("ask"), primary=True)
-        self.btn(row1, "Draft reply", lambda: self.ask("draft"))
+        if SETTINGS.get("show_draft"):
+            self.btn(row1, "Draft reply", lambda: self.ask("draft"))
         self.btn(row1, "Save", self.save)
         self.menu_btn(row1, "Send to", save_first=False)
         self.menu_btn(row1, "Save + send", save_first=True)
@@ -411,15 +415,18 @@ class Popup:
                 result = work()
                 if then:
                     self.root.after(0, lambda: then(result))
+            except brain.NoAI as e:
+                self.say(str(e) + " (tray icon > Settings)")
             except Exception as e:
                 self.say(f"Didn't work: {e}")
         threading.Thread(target=run, daemon=True).start()
 
-    def payload(self):
-        p = {"text": self.text or ""}
-        if self.img is not None:
-            p["image"] = img_b64(self.img)
-        return p
+    def image_bytes(self):
+        if self.img is None:
+            return None
+        if not hasattr(self, "_jpeg"):
+            self._jpeg = brain.jpeg(self.img)
+        return self._jpeg
 
     def note(self):
         return self.q.get().strip()
@@ -429,7 +436,7 @@ class Popup:
         if self.text:
             return self.text
         if self.read_text is None:
-            self.read_text = call("/api/ask", {**self.payload(), "mode": "read"})["answer"]
+            self.read_text = BRAIN.answer("read", image_bytes=self.image_bytes())
         return self.read_text
 
     # actions
@@ -437,7 +444,7 @@ class Popup:
         self.say("Thinking..." if mode == "ask" else "Writing a draft...")
         note = self.note()
         def work():
-            return call("/api/ask", {**self.payload(), "mode": mode, "question": note})["answer"]
+            return BRAIN.answer(mode, text=self.text or "", image_bytes=self.image_bytes(), question=note)
         def show(answer):
             self.out.delete("1.0", "end")
             self.out.insert("1.0", answer)
@@ -446,14 +453,12 @@ class Popup:
         self.background(work, show)
 
     def do_save(self, note):
-        item = call("/api/save", {**self.payload(), "note": note, "source": "windows"})["item"]
-        save_local(item, self.img)
-        return item
+        return save_grab(text=self.text or "", img=self.img, image_bytes=self.image_bytes(), note=note)
 
     def save(self):
         self.say("Saving...")
         note = self.note()
-        self.background(lambda: self.do_save(note), lambda item: self.say(f"Saved to your bank: {item.get('title') or 'grab'}"))
+        self.background(lambda: self.do_save(note), lambda item: self.say(f"Saved: {item.get('title') or 'grab'}. Open it from the tray: Open bank."))
 
     def send(self, target, save_first):
         note = self.note()
@@ -519,12 +524,116 @@ def listen_hotkey(combo, on_press, on_fail):
         on_fail(str(e)); return
     if not user32.RegisterHotKey(None, 1, mods, vk):
         on_fail(f"Windows wouldn't give Pluck {combo}. Another app is probably using it. "
-                f"Set PLUCK_HOTKEY in desktop\\.env to something else, like ctrl+shift+x or ctrl+alt+space.")
+                f"Pick another one in Pluck's settings (tray icon > Settings), like ctrl+alt+space.")
         return
     msg = wt.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
         if msg.message == 0x0312:  # WM_HOTKEY
             on_press()
+
+# ---------------------------------------------------------------- settings window
+
+def settings_window(root, on_saved, first=False):
+    w = tk.Toplevel(root, bg=PAPER)
+    w.title("Pluck settings")
+    w.attributes("-topmost", True)
+    w.resizable(False, False)
+    f = tk.Frame(w, bg=PAPER, padx=18, pady=16)
+    f.pack(fill="both")
+
+    def label(text, small=False, **kw):
+        tk.Label(f, text=text, bg=PAPER, fg=MUTED if small else INK, justify="left", wraplength=440,
+                 font=("Segoe UI", 9 if small else 10, "normal"), **kw).pack(anchor="w")
+
+    if first:
+        tk.Label(f, text="Welcome to Pluck", bg=PAPER, fg=INK, font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        label(f"Press {SETTINGS['hotkey']} anywhere to grab what's on your screen. It's copied right away. "
+              "Everything below is optional.", small=True)
+        tk.Frame(f, height=10, bg=PAPER).pack()
+
+    def entry(value, show=None):
+        e = tk.Entry(f, font=FONT, width=56, relief="solid", bd=1, fg=INK, show=show or "")
+        e.insert(0, value or "")
+        e.pack(anchor="w", ipady=3, pady=(2, 10))
+        return e
+
+    label("Gemini key (free) — for Ask, and to make saved screenshots searchable")
+    gem = entry(SETTINGS.get("gemini_key"), show="•")
+    link = tk.Label(f, text="Get a free key at aistudio.google.com/apikey", bg=PAPER, fg=ACCENT, cursor="hand2",
+                    font=("Segoe UI", 9, "underline"))
+    link.pack(anchor="w", pady=(0, 10))
+    link.bind("<Button-1>", lambda e: webbrowser.open("https://aistudio.google.com/apikey"))
+
+    label("Save folder — put it in OneDrive or iCloud Drive to see your saves on your phone too")
+    row = tk.Frame(f, bg=PAPER); row.pack(anchor="w", fill="x")
+    folder = tk.Entry(row, font=FONT, width=46, relief="solid", bd=1, fg=INK)
+    folder.insert(0, SETTINGS.get("folder"))
+    folder.pack(side="left", ipady=3)
+
+    def browse():
+        from tkinter import filedialog
+        d = filedialog.askdirectory(parent=w, initialdir=folder.get() or str(Path.home()))
+        if d:
+            folder.delete(0, "end"); folder.insert(0, str(Path(d)))
+    tk.Button(row, text="Choose…", command=browse, font=FONT, relief="flat", bg="#ecebf2").pack(side="left", padx=6)
+    tk.Frame(f, height=10, bg=PAPER).pack()
+
+    label("Hotkey")
+    hot = entry(SETTINGS.get("hotkey"))
+
+    draft = tk.BooleanVar(value=bool(SETTINGS.get("show_draft")))
+    tk.Checkbutton(f, text="Show a Draft reply button", variable=draft, bg=PAPER, fg=INK, font=FONT,
+                   activebackground=PAPER).pack(anchor="w", pady=(0, 10))
+
+    adv = tk.Frame(f, bg=PAPER)
+    shown = {"v": bool(SETTINGS.get("bank_url"))}
+    toggle = tk.Label(f, text="Web bank (optional) ▸", bg=PAPER, fg=ACCENT, cursor="hand2", font=("Segoe UI", 9, "underline"))
+    toggle.pack(anchor="w")
+    tk.Label(adv, text="Your own deployed Pluck bank, to search saves from any device. See the README.",
+             bg=PAPER, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 4))
+    tk.Label(adv, text="Bank link", bg=PAPER, fg=INK, font=FONT).pack(anchor="w")
+    burl = tk.Entry(adv, font=FONT, width=56, relief="solid", bd=1); burl.insert(0, SETTINGS.get("bank_url", ""))
+    burl.pack(anchor="w", ipady=3, pady=(2, 8))
+    tk.Label(adv, text="Bank key", bg=PAPER, fg=INK, font=FONT).pack(anchor="w")
+    bkey = tk.Entry(adv, font=FONT, width=56, relief="solid", bd=1, show="•"); bkey.insert(0, SETTINGS.get("bank_key", ""))
+    bkey.pack(anchor="w", ipady=3, pady=(2, 8))
+
+    def flip(_=None):
+        shown["v"] = not shown["v"]
+        (adv.pack(anchor="w", fill="x", after=toggle) if shown["v"] else adv.pack_forget())
+        toggle.configure(text="Web bank (optional) " + ("▾" if shown["v"] else "▸"))
+    toggle.bind("<Button-1>", flip)
+    if shown["v"]:
+        shown["v"] = False; flip()
+
+    msg = tk.Label(f, text="", bg=PAPER, fg=MUTED, font=("Segoe UI", 9))
+    msg.pack(anchor="w", pady=(10, 0))
+
+    def save():
+        try:
+            brain_hot = hot.get().strip() or "ctrl+shift+space"
+            parse_hotkey(brain_hot)
+        except ValueError as e:
+            msg.configure(text=str(e), fg="#b3261e"); return
+        new = {"gemini_key": gem.get().strip(), "folder": folder.get().strip() or brain.default_folder(),
+               "hotkey": brain_hot, "show_draft": draft.get(),
+               "bank_url": burl.get().strip().rstrip("/"), "bank_key": bkey.get().strip(),
+               "model": SETTINGS.get("model") or brain.DEFAULTS["model"]}
+        hot_changed = new["hotkey"] != SETTINGS.get("hotkey")
+        brain.save_settings(new)
+        SETTINGS.update(new)
+        on_saved(hot_changed)
+        w.destroy()
+
+    bar = tk.Frame(f, bg=PAPER); bar.pack(anchor="w", pady=(12, 0))
+    tk.Button(bar, text="Save settings", command=save, font=FONT, relief="flat", bg=ACCENT, fg="white",
+              padx=12, pady=4, cursor="hand2").pack(side="left")
+    tk.Button(bar, text="Cancel" if not first else "Skip for now", command=lambda: (first and brain.save_settings(SETTINGS), w.destroy()),
+              font=FONT, relief="flat", bg="#ecebf2", padx=12, pady=4).pack(side="left", padx=8)
+    w.bind("<Escape>", lambda e: w.destroy())
+    w.update_idletasks()
+    w.geometry(f"+{(w.winfo_screenwidth() - w.winfo_reqwidth()) // 2}+{(w.winfo_screenheight() - w.winfo_reqheight()) // 3}")
+    w.focus_force()
 
 # ---------------------------------------------------------------- app
 
@@ -533,18 +642,46 @@ class App:
         self.root = tk.Tk()
         self.root.withdraw()
         self.events = queue.Queue()
+        self.popup = None
         threading.Thread(target=listen_hotkey, daemon=True, args=(
-            HOTKEY, lambda: self.events.put("grab"), lambda m: self.events.put(("fail", m)))).start()
-        self.tray = pystray.Icon("Pluck", self.icon(), "Pluck (" + HOTKEY + ")", menu=pystray.Menu(
+            SETTINGS["hotkey"], lambda: self.events.put("grab"), lambda m: self.events.put(("fail", m)))).start()
+        self.server = localserver.start(BANK, lambda **kw: save_grab(**kw))
+        self.tray = pystray.Icon("Pluck", self.icon(), f"Pluck ({SETTINGS['hotkey']})", menu=pystray.Menu(
             pystray.MenuItem("Grab", lambda: self.events.put("grab"), default=True),
-            pystray.MenuItem("Open bank", lambda: webbrowser.open(URL or "https://vercel.com")),
-            pystray.MenuItem("Open notes", lambda: subprocess.Popen(["notepad.exe", str(NOTES)]) if NOTES.exists() else os.startfile(LOCAL)),
-            pystray.MenuItem("Open Pluck folder", lambda: os.startfile(LOCAL)),
+            pystray.MenuItem("Open bank", lambda: webbrowser.open(f"http://127.0.0.1:{localserver.PORT}/")),
+            pystray.MenuItem("Open web bank", lambda: webbrowser.open(SETTINGS["bank_url"]),
+                             visible=lambda item: bool(SETTINGS.get("bank_url"))),
+            pystray.MenuItem("Open save folder", lambda: os.startfile(BANK.folder)),
+            pystray.MenuItem("Settings", lambda: self.events.put("settings")),
             pystray.MenuItem("Quit", lambda: self.events.put("quit")),
         ))
         self.tray.run_detached()
+        threading.Thread(target=self.reader, daemon=True).start()
         self.root.after(50, self.poll)
-        print(f"Pluck is running. Press {HOTKEY} anywhere, or click the tray icon. Close this window or use the tray icon to quit.")
+        if brain.first_run():
+            self.root.after(400, lambda: settings_window(self.root, self.settings_saved, first=True))
+        print(f"Pluck is running. Press {SETTINGS['hotkey']} anywhere, or click the tray icon.")
+
+    def reader(self):
+        while True:
+            try:
+                read_waiting_pictures()
+            except Exception as e:  # noqa: BLE001
+                print("Reader:", e)
+            time.sleep(60)
+
+    def settings_saved(self, hot_changed):
+        global BANK
+        BRAIN.s = SETTINGS
+        if Path(SETTINGS["folder"]) != BANK.folder:
+            BANK = FolderBank(SETTINGS["folder"])
+            if self.server:
+                self.server.shutdown(); self.server.server_close()
+            self.server = localserver.start(BANK, lambda **kw: save_grab(**kw))
+        self.tray.update_menu()
+        if hot_changed:
+            self.tray.notify("Quit Pluck from the tray and open it again to use the new hotkey.", "Pluck")
+        threading.Thread(target=read_waiting_pictures, daemon=True).start()
 
     @staticmethod
     def icon():
@@ -562,6 +699,8 @@ class App:
                 ev = self.events.get_nowait()
                 if ev == "grab":
                     self.grab()
+                elif ev == "settings":
+                    settings_window(self.root, self.settings_saved)
                 elif isinstance(ev, tuple) and ev[0] == "fail":
                     print("\n" + ev[1] + "\n(You can still grab from the tray icon: click it.)")
                     self.tray.notify(ev[1], "Pluck hotkey")
@@ -586,10 +725,9 @@ class App:
         self.popup = Popup(self.root, img=img)
 
     def close_popup(self):
-        old = getattr(self, "popup", None)
-        if old is not None:
+        if self.popup is not None:
             try:
-                old.win.destroy()
+                self.popup.win.destroy()
             except tk.TclError:
                 pass
         self.popup = None

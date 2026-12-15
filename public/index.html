@@ -85,7 +85,7 @@
 <div class="wrap">
   <header>
     <h1>Pl<span class="box">uck</span></h1>
-    <p>Everything you grabbed from your screen and saved. Search the words in it, even the words inside screenshots.</p>
+    <p id="lede">Everything you grabbed from your screen and saved. Search the words in it, even the words inside screenshots.</p>
   </header>
 
   <section class="gate" id="gate" hidden>
@@ -145,8 +145,10 @@ function when(iso) {
 
 async function load() {
   const r = await api('/api/items');
-  if (r.status === 401) { showGate('That key didn’t work.'); return; }
-  items = (await r.json()).items || [];
+  if (r.status === 401) { showGate(KEY ? 'That key didn’t work.' : ''); return; }
+  const data = await r.json();
+  items = data.items || [];
+  if (data.folder) $('#lede').textContent = 'Everything you grabbed and saved, from ' + data.folder + '. Search the words in it, even the words inside screenshots.';
   $('#gate').hidden = true; $('#bank').hidden = false;
   render();
 }
@@ -171,8 +173,9 @@ function render() {
       ${it.image ? `<img data-img="${it.id}" alt="${esc(it.title || 'Screenshot')}">` : ''}
       <div class="body">
         <h3>${hi(it.title || (it.kind === 'image' ? 'Screenshot' : 'Text'), terms)}</h3>
-        <div class="meta"><span>${when(it.created)}</span><span>${it.source === 'iphone' ? 'iPhone' : it.source === 'windows' ? 'Laptop' : it.source === 'web' ? 'Web' : ''}</span>${(it.tags || []).map(t => `<span class="tag">${hi(t, terms)}</span>`).join('')}</div>
+        <div class="meta"><span>${when(it.created)}</span><span>${it.source === 'iphone' ? 'iPhone' : it.source === 'windows' ? 'Laptop' : it.source === 'web' ? 'Web' : it.source === 'phone' ? 'Phone' : ''}</span>${(it.tags || []).map(t => `<span class="tag">${hi(t, terms)}</span>`).join('')}</div>
         ${it.note ? `<p class="note">${hi(it.note, terms)}</p>` : ''}
+        ${it.pending ? `<p class="note">Text not read yet. Pluck reads it when it has a Gemini key.</p>` : ''}
         ${it.text ? `<p class="text">${hi(it.text, terms)}</p>` : ''}
         ${(it.links || []).length ? `<div class="links">${it.links.slice(0, 6).map(l => /^https?:/.test(l) ? `<a href="${esc(l)}" target="_blank" rel="noopener">${hi(l, terms)}</a>` : `<span>${hi(l, terms)}</span>`).join('')}</div>` : ''}
         <div class="actions">
@@ -265,7 +268,7 @@ document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
 document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !$('#bank').hidden) { e.preventDefault(); $('#q').focus(); } });
 $('#gateForm').onsubmit = e => { e.preventDefault(); KEY = $('#key').value.trim(); try { localStorage.setItem('pluck-key', KEY); } catch {} load(); };
 
-KEY ? load() : showGate();
+load();
 </script>
 </body>
 </html>
